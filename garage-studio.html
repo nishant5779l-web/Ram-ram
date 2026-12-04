@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Garage AI Studio</title>
+<style>
+:root{--bg:#0b0b0c;--card:#17171a;--line:#2a2a2f;--tx:#f4f4f5;--mu:#9a9aa3;--ac:#ff6a1a;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px system-ui,-apple-system,"Segoe UI",sans-serif}
+header{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line);font-weight:800;letter-spacing:.08em}
+header b{color:var(--ac)}header span{margin-left:auto;font-size:12px;color:var(--mu);font-weight:400;letter-spacing:0}
+main{max-width:720px;margin:auto;padding:14px;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px}
+input,select,textarea{background:var(--bg);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:11px;font:inherit;width:100%}
+textarea{min-height:140px;font-size:13px;line-height:1.4}
+.btn,.chip{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:10px;padding:11px 14px;font:inherit;cursor:pointer;text-align:center;text-decoration:none;display:block}
+.pri{background:var(--ac);border-color:var(--ac);color:#111;font-weight:700}
+.chips{display:flex;gap:8px;flex-wrap:wrap}.chip{display:inline-block;padding:8px 12px;font-size:13px;border-radius:999px}.chip.on{border-color:var(--ac);color:var(--ac)}
+.mu{color:var(--mu);font-size:12px;margin:0}.err{color:#ff6b6b;font-size:13px;margin:0}
+img.pv{width:100%;border-radius:10px}h2{margin:0;font-size:18px}
+.tbl{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;white-space:nowrap}th{color:var(--mu)}
+details{border-top:1px solid var(--line);padding-top:8px;font-size:12px;color:var(--mu)}
+</style></head><body>
+<header>🏁 GARAGE <b>AI</b><span id="who"></span></header>
+<main id="app"></main>
+<script>
+const $=s=>document.querySelector(s),app=$('#app');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let db=null,uid='local',owner=false,me=null,photo=null,tool='Paint colour',view='create',res=null,wheelPhoto=false;
+const ADMIN_ID='admin',ADMIN_PW='Garage@2026';const WA='https://wa.me/919624292239?text='+encodeURIComponent('Hi, I want more generations on Garage AI'),LIMIT=2,today=()=>new Date().toISOString().slice(0,10);
+async function sha(t){try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch(e){return t}}
+const S={async get(p){if(db){const s=await db.doc(p).get();return s.exists?s.data():null}try{return JSON.parse(localStorage.getItem(p))}catch(e){return null}},
+async set(p,d){if(db)return db.doc(p).set(d);try{localStorage.setItem(p,JSON.stringify(d))}catch(e){}}};
+const T={
+'Paint colour':{o:['Matte black','Glossy red','Pearl white','Midnight blue','Satin grey','British racing green','Burnt orange'],f:o=>`repaint the car body in ${o} paint`},
+'Glass tint':{o:['5% limo black','20% dark','35% medium','50% light'],f:o=>`apply ${o} tint to the side and rear windows`},
+'Alloy wheels':{o:['Black gloss multi-spoke','Machined silver 5-spoke','Bronze mesh','Chrome deep-dish','Red & black sport','Gold forged','Gunmetal turbine','Diamond-cut 10-spoke'],z:1,f:(o,x,z,w)=>w?`replace the wheels with the exact alloy wheel design shown in image 2, ${z}-inch`:`replace the wheels with ${o} alloy wheels, ${z}-inch`},
+'Spoiler':{o:['Ducktail','GT wing','Lip spoiler','Carbon-fibre wing'],f:o=>`add a ${o} spoiler on the boot`},
+'Ring light':{o:['White','Ice blue','Red','Amber'],f:o=>`add glowing ${o} angel-eye ring lights around the headlights`},
+'Number plate':{t:'Plate number, e.g. HR 26 AB 1234',f:(o,x)=>`put a clean number plate reading "${x}" on the car`},
+'Text overlay':{t:'Text to show on the photo',f:(o,x)=>`add the text "${x}" as a stylish overlay`},
+'Background / Car swap':{o:['Dubai skyline at night','Mountain highway at sunset','Neon Tokyo street at night','Luxury showroom','Desert dunes','Rainy city street','Beach road at golden hour','Snowy forest road'],t:'Optional: replace car with (e.g. Lamborghini Urus)',opt:1,f:(o,x)=>`change the background to ${o}${x?` and replace the car with a ${x}`:''}`,k:(o,x)=>`Keep every person's face, identity, skin, hair, clothes, pose and expression exactly unchanged${x?'':', and keep the same car'}. Match lighting, reflections and shadows to the new scene.`},
+'Character only':{o:['Stylish black suit','Streetwear hoodie and sunglasses','Traditional kurta','Racing jacket','Leather jacket and cap','Superhero style'],t:'Optional: describe a new character instead',opt:1,f:(o,x)=>x?`replace ONLY the character with ${x}`:`change ONLY the person's outfit to ${o}`,k:()=>`Keep the car, background, lighting, reflections and camera angle exactly unchanged.`},
+'Character + gun':{o:['Pistol','Desert Eagle','Revolver','Shotgun','SMG','Assault rifle','Sniper rifle'],f:o=>`show the character in a cool cinematic pose holding a ${o}, lowered at their side`,k:()=>`Keep the person's face and identity unchanged. Movie-poster style, weapon pointed down and not aimed at anyone, no violence, no blood.`},
+'Cars lineup + character':{o:['2 cars','3 cars'],t:'Optional: car names (e.g. Thar, Fortuner, Defender)',opt:1,f:(o,x)=>`create an attractive scene with ${o} parked side by side${x?` (${x})`:''} and the character standing confidently in the middle, low-angle hero shot`,k:()=>`Keep the character's face and identity exactly unchanged. Golden-hour cinematic lighting, sharp 4K detail, shallow depth of field.`},
+'Time / Weather':{o:['Golden hour sunset','Night with street lights','Heavy rain, wet road','Foggy morning','Snowfall','Overcast moody sky'],f:o=>`change ONLY the time of day and weather to ${o}`,k:()=>`Keep the car, person, face, pose and composition exactly unchanged.`},
+'Custom':{t:'Describe the change',f:(o,x)=>x}};
+function left(){if(owner||(me&&me.premium))return 99;const u=me&&me.use;return Math.max(0,LIMIT-(u&&u.d===today()?u.n:0))+((me&&me.bonus)||0)}
+function head(){$('#who').textContent=me?`${me.name} · ${owner?'Admin · unlimited':me.premium?'Premium · unlimited':left()+' left'}`:''}
+function authView(signup){app.innerHTML=`<div class="card"><h2>${signup?'Create account':'Login'}</h2>${signup?'<input id=n placeholder="Your name">':''}<input id=m placeholder="Mobile number (or admin ID)"><input id=p type=password placeholder="Password"><p class=err id=e></p><button class="btn pri" id=go>${signup?'Sign up':'Login'}</button><button class=btn id=sw>${signup?'I already have an account':'New here? Create account'}</button><p class=mu>${db?'':'Preview mode: data is stored only on this device.'}</p></div>`;
+$('#sw').onclick=()=>authView(!signup);
+$('#go').onclick=async()=>{const m=$('#m').value.trim(),p=$('#p').value,n=signup?$('#n').value.trim():'';
+if(!signup&&m===ADMIN_ID&&p===ADMIN_PW){owner=true;me={name:'Admin',mobile:'admin',premium:true,prompts:[],log:[]};main();return}
+if(m.length<8||p.length<4||(signup&&!n))return $('#e').textContent='Fill all fields (mobile 8+ digits, password 4+).';
+const h=await sha(p),old=await S.get('users/'+uid);
+if(signup){me={name:n,mobile:m,pw:h,created:Date.now(),logins:0,log:[],prompts:[],use:{d:today(),n:0}}}
+else{if(!old||old.mobile!==m||old.pw!==h)return $('#e').textContent='Wrong mobile or password.';me=old}
+me.logins=(me.logins||0)+1;me.last=Date.now();me.log=[...(me.log||[]),me.last].slice(-50);
+await S.set('users/'+uid,me);main()}}
+function main(){head();app.innerHTML=`<div class="chips"><button class="chip ${view==='create'?'on':''}" data-v=create>✨ AI Studio</button>${owner?`<button class="chip ${view==='admin'?'on':''}" data-v=admin>📊 Admin</button>`:''}<button class=chip id=lo>Logout</button></div><div id=body></div>`;
+app.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{view=b.dataset.v;main()});
+$('#lo').onclick=()=>{me=null;if(!db)owner=false;head();S.get('users/'+uid).then(o=>authView(!o))};
+view==='admin'?admin():create()}
+function create(){const t=T[tool];$('#body').innerHTML=`<div class=card><p class=mu>1. Upload your car photo</p><input type=file id=ph accept="image/*">${photo?`<img class=pv src="${photo}">`:''}
+<p class=mu>2. Choose an AI edit</p><div class=chips>${Object.keys(T).map(k=>`<button class="chip ${k===tool?'on':''}" data-t="${k}">${k}</button>`).join('')}</div>
+${t.o?`<select id=op>${t.o.map(o=>`<option>${o}</option>`).join('')}</select>`:''}${t.z?`<select id=sz>${[17,18,19,20,22].map(z=>`<option ${z===18?'selected':''}>${z}</option>`).join('')}</select><input type=file id=wp accept="image/*"><p class=mu>Optional: upload your own wheel photo</p>`:''}
+${t.t?`<input id=tx placeholder="${t.t}">`:''}<p class=err id=e></p><button class="btn pri" id=gen>Generate AI prompt${left()>=99?' (unlimited)':` (${left()} left)`}</button></div><div class=card><p class=mu>Need more or unlimited generations? Contact the owner.</p><a class="btn pri" href="${WA}" target=_blank rel=noopener>💬 WhatsApp +91 96242 92239</a><a class=btn href="tel:+919624292239">📞 Call owner</a></div>${res?`<div class=card><p class=mu>3. Copy this prompt, open Flow, upload your photo, paste and generate</p><textarea id=pr>${esc(res.text)}</textarea><button class=btn id=cp>📋 Copy prompt</button><a class="btn pri" href="https://labs.google/fx/tools/flow" target=_blank rel=noopener>Open Google Flow ↗</a><p class=mu>Tip: press and hold your photo above to save it, then upload it in Flow.</p></div>`:''}`;
+$('#ph').onchange=e=>{const f=e.target.files[0];if(f){photo=URL.createObjectURL(f);create()}};
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{tool=b.dataset.t;res=null;create()});
+if($('#wp'))$('#wp').onchange=e=>{wheelPhoto=!!e.target.files[0]};
+$('#gen').onclick=gen;if($('#cp'))$('#cp').onclick=()=>{const a=$('#pr');a.select();let ok=false;try{ok=document.execCommand('copy')}catch(e){}try{navigator.clipboard.writeText(a.value);ok=true}catch(e){}$('#cp').textContent=ok?'✓ Copied':'Press and hold to copy'}}
+async function gen(){const t=T[tool],x=$('#tx')?$('#tx').value.trim():'';
+if(t.t&&!x&&!t.opt)return $('#e').textContent='Please fill the text box.';
+if(left()<=0){$('#e').innerHTML=`Free limit reached. <a href="${WA}" target=_blank rel=noopener style="color:#ff6a1a">Contact owner on WhatsApp</a> for more or paid prompts.`;return}
+const o=$('#op')?$('#op').value:'',z=$('#sz')?$('#sz').value:'',w=tool==='Alloy wheels'&&wheelPhoto;
+const text=`${w?'Image 1 is my car. ':'Using the attached car photo, '}${t.f(o,x,z,w)}. ${t.k?t.k(o,x):'Change ONLY this. Keep the same car, body shape, colour (unless I asked to change it), background, lighting, reflections, camera angle and image quality exactly as they are.'} Make it photorealistic, with correct perspective, shadows and reflections.`;
+const cur=await S.get('users/'+uid);if(cur){me.bonus=cur.bonus||0;me.premium=!!cur.premium}const u=me.use&&me.use.d===today()?me.use:{d:today(),n:0};if(!owner&&!me.premium){if(u.n<LIMIT)u.n++;else me.bonus=Math.max(0,(me.bonus||0)-1)}me.use=u;
+me.prompts=[{t:Date.now(),tool,text},...(me.prompts||[])].slice(0,50);
+await S.set('users/'+uid,me);res={text};head();create()}
+function admin(){$('#body').innerHTML='<div class=card><h2>Admin dashboard</h2><p class=mu id=sm>Loading…</p><div class=tbl id=tb></div></div>';
+const draw=docs=>{const us=docs.map(d=>({...d.data(),_id:d.id})).sort((a,b)=>(b.last||0)-(a.last||0));
+const tot=us.reduce((s,u)=>s+(u.logins||0),0),pr=us.reduce((s,u)=>s+(u.prompts||[]).length,0);
+$('#sm').textContent=`${us.length} users · ${tot} logins · ${pr} prompts`;
+const f=t=>t?new Date(t).toLocaleString():'-';
+$('#tb').innerHTML=us.length?`<table><tr><th>Name</th><th>Mobile</th><th>Logins</th><th>Last login</th><th>Prompts</th><th>Bonus</th><th>Actions</th></tr>${us.map(u=>`<tr><td>${esc(u.name)}</td><td>${esc(u.mobile)}</td><td>${u.logins||0}</td><td>${f(u.last)}</td><td>${(u.prompts||[]).length}</td><td>${u.premium?'⭐ ':''}${u.bonus||0}</td><td><button class=chip data-a=b data-i="${esc(u._id)}">+50</button> <button class=chip data-a=p data-i="${esc(u._id)}">${u.premium?'Remove ⭐':'Make ⭐'}</button></td></tr>`).join('')}</table>`+us.map(u=>`<details><summary>${esc(u.name)} (${esc(u.mobile)}) · history</summary>${(u.log||[]).slice().reverse().map(t=>`<div>Login ${f(t)}</div>`).join('')}${(u.prompts||[]).map(p=>`<div>${f(p.t)} · <b>${esc(p.tool)}</b>: ${esc(p.text.slice(0,140))}…</div>`).join('')}</details>`).join(''):'<p class=mu>No users yet.</p>';document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{if(!db)return;const u=us.find(x=>x._id===b.dataset.i);db.doc('users/'+u._id).update(b.dataset.a==='b'?{bonus:(u.bonus||0)+50}:{premium:!u.premium})})};
+if(!db){const d=[];try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith('users/'))d.push({id:k.slice(6),data:()=>JSON.parse(localStorage.getItem(k))})}}catch(e){}draw(d);return}
+const to=setTimeout(()=>{if($('#sm'))$('#sm').textContent='Could not load data.'},10000);
+db.collection('users').onSnapshot(s=>{clearTimeout(to);if($('#sm'))draw(s.docs)},()=>{$('#sm').textContent='No access to user data.'})}
+(async()=>{try{const c=window.claude;if(c){db=await c.use('db');const u=await c.use('user');if(u){uid=await u.id();owner=await u.isOwner()}}}catch(e){}
+if(!db)uid='local';const o=await S.get('users/'+uid).catch(()=>null);authView(!o)})();
+</script></body></html>
